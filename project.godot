@@ -1,0 +1,9 @@
+config_version=5
+[application]
+config/name="Godot RTS Map Generator"
+run/main_scene="res://demo/demo.tscn"
+[display]
+window/size/viewport_width=900
+window/size/viewport_height=720
+[rendering]
+renderer/rendering_method="gl_compatibility"
