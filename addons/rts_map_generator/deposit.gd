@@ -33,7 +33,7 @@ func ratio() -> float:
 func take(requested: float) -> float:
 	if depleted or amount <= 0.0:
 		return 0.0
-	var taken := minf(requested, amount)
+	var taken := minf(maxf(requested, 0.0), amount)
 	amount -= taken
 	if amount <= 0.01:
 		amount = 0.0

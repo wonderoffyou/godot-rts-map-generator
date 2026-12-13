@@ -1,5 +1,7 @@
 # Roadmap
 
-- Validate generation across seeds and map sizes.
-- Add resource fairness and reachability tests.
-- Add optional 3D terrain mesh and editor preview.
+- [ ] Validate v0.2 in Godot and benchmark large maps.
+- [ ] Add automated determinism and symmetry tests.
+- [ ] Improve resource fairness and placement scaling.
+- [ ] Add screenshots and publish a tested release.
+- [ ] Prepare Godot Asset Library submission.

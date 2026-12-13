@@ -4,6 +4,9 @@ class_name RTSMapGenerator
 ## (orman, taş, demir, altın) ve başlangıç noktaları.
 ## Tüm konumlar dünya koordinatıdır (metre).
 
+var biome: String = "grassland"
+var resource_density: float = 1.0
+var symmetric: bool = false
 var seed_value: int = 0
 var map_tiles: int = 104
 var tile_size: float = 2.0
@@ -49,7 +52,11 @@ func generate(player_count: int, map_seed: int = 0) -> void:
 	_place_spawns(player_count)
 	_build_heights()
 	_flatten_spawns()
+	if symmetric and player_count in [2, 4]:
+		_symmetrize_heights()
 	_scatter_resources()
+	if symmetric and player_count in [2, 4]:
+		_symmetrize_resources()
 
 
 func _place_spawns(player_count: int) -> void:
@@ -80,6 +87,10 @@ func _build_heights() -> void:
 			h += _detail.get_noise_2d(wx, wz) * 0.55
 			var hill := hills.get_noise_2d(wx, wz) * 0.5 + 0.5
 			h += pow(hill, 1.7) * 7.5
+			match biome:
+				"desert": h *= 0.65
+				"snow": h *= 1.15
+				"forest": h *= 0.85
 
 			# Harita kenarında doğal dağ kuşağı: oyuncuları içeride tutar.
 			var edge := maxf(absf(wx), absf(wz))
@@ -97,8 +108,8 @@ func _flatten_spawns() -> void:
 	var outer := 38.0
 	for spawn in spawn_points:
 		var center_h := height_at(spawn.x, spawn.z)
-		for iz in n:
-			for ix in n:
+		for iz in range(maxi(0, floori((spawn.z - outer) / tile_size + half)), mini(n, ceili((spawn.z + outer) / tile_size + half) + 1)):
+			for ix in range(maxi(0, floori((spawn.x - outer) / tile_size + half)), mini(n, ceili((spawn.x + outer) / tile_size + half) + 1)):
 				var wx := (float(ix) - half) * tile_size
 				var wz := (float(iz) - half) * tile_size
 				var d := Vector2(wx - spawn.x, wz - spawn.z).length()
@@ -117,7 +128,12 @@ func _scatter_resources() -> void:
 	for kind in ["tree", "stone", "iron", "gold"]:
 		var rule: Dictionary = deposit_rules[kind]
 		var range_cfg: Array = rule["clusters"]
-		var count := _rng.randi_range(int(range_cfg[0]), int(range_cfg[1]))
+		var count := roundi(_rng.randi_range(int(range_cfg[0]), int(range_cfg[1])) * clampf(resource_density, 0.25, 3.0))
+		if kind == "tree":
+			if biome == "forest":
+				count = roundi(count * 1.5)
+			elif biome == "desert":
+				count = roundi(count * 0.5)
 		var amount_cfg: Array = rule["amount"]
 		var radius := float(rule["radius"])
 		var placed := nodes_of_kind(kind).size()
@@ -302,3 +318,52 @@ func total_amount(kind: String) -> float:
 		if node.kind == kind:
 			total += node.amount
 	return total
+
+## Rotational symmetry for two or four players.
+func _symmetrize_heights() -> void:
+	var n := cell_count
+	var original := heights.duplicate()
+	for z in n:
+		for x in n:
+			var a := z * n + x
+			var b := (n - 1 - z) * n + (n - 1 - x)
+			var h := (original[a] + original[b]) * 0.5
+			if spawn_points.size() == 4:
+				h = (original[a] + original[b] + original[x * n + n - 1 - z] + original[(n - 1 - x) * n + z]) * 0.25
+			heights[a] = h
+
+func _symmetrize_resources() -> void:
+	var original := resource_nodes.duplicate()
+	resource_nodes.clear()
+	var count := spawn_points.size()
+	for deposit in original:
+		var pos := Vector2(deposit.position.x, deposit.position.z)
+		var orbit: Array[Vector2] = []
+		var valid := true
+		for i in count:
+			var q := pos.rotated(TAU * float(i) / count).snapped(Vector2.ONE * tile_size)
+			if _near_spawn(q.x, q.y, 22.0) or _too_close_to_node(q.x, q.y, 9.0):
+				valid = false
+				break
+			if not footprint_ok(Vector3(q.x, 0, q.y), Vector2i(2, 2)):
+				valid = false
+				break
+			for other in orbit:
+				if q.distance_to(other) < 9.0:
+					valid = false
+			orbit.append(q)
+		if not valid:
+			continue
+		for q in orbit:
+			var node := RTSMapDeposit.new()
+			node.configure(deposit.kind, Vector3(q.x, height_at(q.x, q.y), q.y), deposit.amount, deposit.radius, deposit.seed_value)
+			resource_nodes.append(node)
+
+func to_dictionary() -> Dictionary:
+	var starts: Array = []
+	var deposits: Array = []
+	for pos in spawn_points:
+		starts.append([pos.x, height_at(pos.x, pos.z), pos.z])
+	for node in resource_nodes:
+		deposits.append({"kind": node.kind, "position": [node.position.x, node.position.y, node.position.z], "amount": node.amount, "radius": node.radius, "seed": node.seed_value})
+	return {"schema_version": 1, "seed": seed_value, "map_tiles": map_tiles, "tile_size": tile_size, "cell_count": cell_count, "biome": biome, "resource_density": resource_density, "symmetric": symmetric and spawn_points.size() in [2, 4], "heights": Array(heights), "spawn_points": starts, "deposits": deposits}
